@@ -1,7 +1,4 @@
-"""Check how well the mooring data obey the diffusion and advection-diffusion PDEs.
-
-Uses only measured samples and no network. See ocean_pinn/pde_check.py for the method.
-"""
+"""Check how well the mooring data obey the diffusion and advection-diffusion equations."""
 
 from __future__ import annotations
 
@@ -45,7 +42,7 @@ def report(check: PDECheck) -> None:
         print(f"  {depth:9.1f}{values}")
 
     print("\nFitted coefficients")
-    print("  depth (m)  D diffusion  D moving adv  (m²/s, on interfaces between sensors)")
+    print("  depth (m)  D diffusion  D moving adv  (m^2/s, on interfaces between sensors)")
     for depth, diffusion, advection in zip(
         check.interface_depth, check.diffusivity, check.advective_diffusivity, strict=True
     ):
@@ -57,8 +54,7 @@ def report(check: PDECheck) -> None:
 
 def main() -> None:
     args = parse_args()
-    # The levels dropped for training only had to be dropped because filling their
-    # leading gaps would invent data. This check uses measured samples only, so keep them.
+    # only measured samples are used here, so no levels need to be dropped
     cfg = dataclasses.replace(DataConfig(data_dir=args.data_dir), drop_levels=())
     record = load_record(cfg)
     for window_days in args.window_days:

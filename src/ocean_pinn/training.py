@@ -1,5 +1,3 @@
-"""Mini-batch training loop and checkpointing."""
-
 from __future__ import annotations
 
 import logging
@@ -42,12 +40,7 @@ def format_losses(losses: dict[str, torch.Tensor]) -> str:
 
 
 def train(model: nn.Module, points: PointSet, cfg: TrainConfig) -> list[float]:
-    """Train `model` with Adam and return the mean total loss of each epoch.
-
-    A checkpoint is written every `cfg.checkpoint_every` batches and at the end
-    of each epoch.
-    """
-    # Faster, but less precise, float32 matrix multiplication on recent GPUs.
+    """Returns the mean total loss of each epoch."""
     torch.set_float32_matmul_precision("high")
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate)
     generator = torch.Generator().manual_seed(cfg.seed)

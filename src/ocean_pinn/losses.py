@@ -1,9 +1,3 @@
-"""Loss terms: data misfit, boundary conditions and the PDE residual.
-
-Everything is in normalised units: z and t are scaled to [0, 1] and the
-temperature is standardised.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,16 +10,11 @@ from .data import PointSet
 
 
 def _grad(outputs: torch.Tensor, inputs: torch.Tensor) -> torch.Tensor:
-    """Per-sample gradient of `outputs` with respect to `inputs`, kept differentiable."""
     return torch.autograd.grad(outputs, inputs, torch.ones_like(outputs), create_graph=True)[0]
 
 
 def pde_residual(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """Residual of the model's PDE at points x = (z, t), shape (n, 1).
-
-    The PDE is dT/dt = d/dz (D dT/dz), with an added w dT/dz on the left if the
-    model has a vertical velocity.
-    """
+    """dT/dt + w dT/dz - d/dz(D dT/dz), without the w term if the model has no velocity."""
     x = x.detach().requires_grad_(True)
     T, D = model(x)
     dT_dz, dT_dt = _grad(T, x).split(1, dim=1)
@@ -39,17 +28,13 @@ def pde_residual(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
 def velocity_penalties(
     velocity: Callable[[torch.Tensor], torch.Tensor], x: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Mean squared size of w and of dw/dz at points x.
-
-    The depth term keeps w coherent over neighbouring depths, as eddy motion is.
-    """
+    """Mean of w^2 and (dw/dz)^2."""
     x = x.detach().requires_grad_(True)
     w = velocity(x)
     return w.pow(2).mean(), _grad(w, x)[:, 0].pow(2).mean()
 
 
 def boundary_losses(model: nn.Module, points: PointSet) -> tuple[torch.Tensor, torch.Tensor]:
-    """Mean squared misfits to the deepest (z = 0 end) and shallowest (z = 1 end) sensors."""
     T_bottom, _ = model(points.x_bottom)
     T_top, _ = model(points.x_top)
     return (
@@ -61,7 +46,6 @@ def boundary_losses(model: nn.Module, points: PointSet) -> tuple[torch.Tensor, t
 def compute_losses(
     model: nn.Module, points: PointSet, weights: LossWeights
 ) -> dict[str, torch.Tensor]:
-    """Loss terms for a batch of points and their weighted total."""
     T_pred, _ = model(points.x)
     losses = {
         "data": (T_pred.squeeze(1) - points.temperature).pow(2).mean(),

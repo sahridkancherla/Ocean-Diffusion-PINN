@@ -21,7 +21,6 @@ MISSING = 1e35
 
 
 def write_record(data_dir, temperature, pressure, quality=None):
-    """Write a record laid out like the KEO download: a zip holding one NetCDF-3 file."""
     n_time, n_level = temperature.shape
     if quality is None:
         quality = np.where(temperature > 1e10, 0.0, 2.0).astype(np.float32)
@@ -77,7 +76,6 @@ def test_load_record_extracts_archive_and_cleans_levels(tmp_path):
     np.testing.assert_array_equal(
         record.temperature, [[20.0, 19.0, 17.0], [20.5, 19.0, 17.5], [21.0, 19.5, 18.0]]
     )
-    # The missing surface pressure is replaced, and z is height (negative downwards).
     np.testing.assert_allclose(record.z[:, 0], gsw.z_from_p(cfg.surface_pressure, cfg.latitude))
     assert (np.diff(record.z, axis=1) < 0).all()
 
@@ -90,7 +88,6 @@ def test_load_record_marks_only_measured_good_samples_as_observed(tmp_path):
 
     record = load_record(DataConfig(data_dir=tmp_path, drop_levels=()))
 
-    # Bad quality, missing temperature, and missing pressure at a sensor that has one.
     np.testing.assert_array_equal(record.observed, [[True, True], [False, False], [True, False]])
 
 
@@ -123,7 +120,6 @@ def test_train_test_split_divides_every_level_in_time():
 
     assert (len(train), len(test)) == (24, 6)
     assert train.x[:, 1].max() < test.x[:, 1].min()
-    # Each period contains all three depths.
     assert len(train.x[:, 0].unique()) == len(test.x[:, 0].unique()) == 3
 
 
@@ -148,7 +144,6 @@ def test_boundaries_are_the_extreme_sensors_at_the_same_times():
     assert (train.x_top[:, 0] == 1).all()
     torch.testing.assert_close(train.x_top[:, 1], train.x[:, 1])
     torch.testing.assert_close(train.x_bottom[:, 1], train.x[:, 1])
-    # Temperature steps by one per time and by n_time per level in the fixture.
     steps = obs.temperature_scale.scale * (train.temperature_top - train.temperature_bottom)
     torch.testing.assert_close(steps, torch.full_like(steps, -2.0), rtol=1e-5, atol=1e-5)
 

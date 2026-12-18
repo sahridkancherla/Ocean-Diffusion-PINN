@@ -17,7 +17,6 @@ def seconds() -> np.ndarray:
 
 
 def make_record(temperature_at, sensor_motion=0.0) -> MooringRecord:
-    """Sample T(z, t) at sensors whose heights move by up to `sensor_motion` metres."""
     t = seconds()
     swing = sensor_motion * np.sin(2 * np.pi * t / (13 * DAY))[:, None]
     z = -DEPTHS[None, :] + swing
@@ -30,8 +29,7 @@ def make_record(temperature_at, sensor_motion=0.0) -> MooringRecord:
 
 
 def decaying_wave(diffusivity, velocity=0.0):
-    """T = exp(-D k² t) sin(k (z - w t)) solves dT/dt + w dT/dz = D d²T/dz²."""
-
+    # T = exp(-D k^2 t) sin(k (z - w t))
     def temperature_at(z, t):
         decay = np.exp(-diffusivity * WAVENUMBER**2 * t)
         return 15 + 5 * decay * np.sin(WAVENUMBER * (z - velocity * t))
@@ -64,8 +62,7 @@ def test_steady_advection_is_detected_and_recovered():
 
 
 def test_moving_advection_explains_coherent_heave_beyond_steady_velocity():
-    # Layers heaving up and down at 20-day period, with no diffusion. Temperature is
-    # stratified throughout, so every sensor sees the same motion through dT/dz.
+    # layers moving up and down with a 20 day period, no diffusion
     def temperature_at(z, t):
         heave = 40 * np.sin(2 * np.pi * t / (20 * DAY))
         return 20 + 0.03 * (z - heave) + 2 * np.sin(WAVENUMBER * (z - heave))
@@ -79,7 +76,7 @@ def test_moving_advection_explains_coherent_heave_beyond_steady_velocity():
 
 def test_incoherent_noise_obeys_no_candidate():
     rng = np.random.default_rng(0)
-    # Independent random walks per sensor around a stratified profile.
+    # independent random walk at each sensor
     noise = np.cumsum(rng.normal(0, 0.05, size=(N_TIME, len(DEPTHS))), axis=0)
 
     def temperature_at(z, t):
@@ -91,7 +88,6 @@ def test_incoherent_noise_obeys_no_candidate():
 
 
 def test_sensor_motion_is_not_mistaken_for_temperature_change():
-    # Temperature is steady, so everything a moving sensor sees comes from its own motion.
     record = make_record(lambda z, t: 20 + 0.03 * z + 0 * t, sensor_motion=10.0)
     temperature, z, window_seconds = average_windows(record, window_days=1)
 
@@ -111,7 +107,6 @@ def test_unmeasured_samples_have_no_effect():
         record.observed[gap, 5] = False
         return check_pde(record, window_days=1, test_fraction=0.2)
 
-    # Stale forward-filled values or outright garbage must give the identical answer.
     stale, garbage = with_gap(15.0), with_gap(1e6)
 
     np.testing.assert_array_equal(stale.diffusivity, garbage.diffusivity)
@@ -121,7 +116,6 @@ def test_unmeasured_samples_have_no_effect():
 
 
 def test_coefficient_profiles_stay_smooth_when_diffusivity_and_velocity_compete():
-    # Free per-level values collapse here into a zig-zag D and wild w, despite noise-free data.
     check = check_pde(make_record(decaying_wave(5e-4, 2e-5)), window_days=1, test_fraction=0.2)
     assert (check.diffusivity >= 0).all()
     assert np.abs(np.diff(check.steady_velocity)).max() < 2e-5

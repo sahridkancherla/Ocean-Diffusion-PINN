@@ -39,7 +39,7 @@ def main() -> None:
     for name, value in losses.items():
         print(f"  {name:<8} {value:.6g}")
     rmse = losses["data"] ** 0.5 * observations.temperature_scale.scale
-    print(f"  temperature RMSE {rmse:.3f} °C")
+    print(f"  temperature RMSE {rmse:.3f} deg C")
 
 
 if __name__ == "__main__":

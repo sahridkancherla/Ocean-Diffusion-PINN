@@ -1,33 +1,15 @@
-"""Check how well the observations themselves obey the heat equations, with no network.
+"""Check how well the measured data obey the heat equations, without a network.
 
-Temperature tendencies and vertical gradients are estimated by finite differences from
-measured samples only, then transport coefficients are fitted to the first part of the
-record and scored on the rest. The score is the share of the tendency explained
-out of sample: 1 is a perfect budget, 0 is no better than predicting no change, and
-negative is worse than that.
+Fits each candidate on the start of the record and scores it on the rest.
+z is positive upwards.
 
-Four candidates are compared, written with z positive upwards:
+diffusion:          dT/dt = d/dz(D(z) dT/dz)
+steady advection:   dT/dt + w(z) dT/dz = d/dz(D(z) dT/dz)
+moving advection:   same, with w(z) + w'(z, t)
+neighbour average:  dT/dt copied from nearby sensors, no physics
 
-- diffusion:          dT/dt = d/dz (D(z) dT/dz)
-- steady advection:   dT/dt + w(z) dT/dz = d/dz (D(z) dT/dz)
-- moving advection:   as above with w(z) + w'(z, t)
-- neighbour average:  dT/dt copied from the sensors nearby, with no physics
-
-A velocity free to take any value at every depth and time could close any budget, so it
-would prove nothing. Here w' at each sensor is estimated only from the sensors around it,
-which keeps the score out of sample. The neighbour average is the reference for it:
-any depth-coherent change favours both, including horizontal advection, which one
-mooring cannot observe. Moving advection therefore only earns credit by beating that
-reference, and even then it is an upper bound on what vertical motion explains.
-
-D(z) and w(z) are smooth profiles built from a few piecewise-linear functions of depth,
-not free values at every sensor. On a fixed sensor grid, dT/dz is an exact combination of
-the two diffusive fluxes at a level, so free per-level D and w cannot be told apart and the
-fit collapses into a zig-zag. Smoothness and D >= 0 are what separate them.
-
-Noise in the measured gradients biases fitted coefficients towards zero, and a fitted D
-absorbs whatever the budget leaves out, so D is an effective value and not a measurement
-of turbulent mixing.
+w' at a sensor is estimated only from its neighbours, since a free w' could fit anything.
+The neighbour average is the baseline that moving advection has to beat.
 """
 
 from __future__ import annotations
@@ -39,61 +21,50 @@ from scipy.optimize import lsq_linear
 
 from .data import MooringRecord
 
-MIN_VALID_FRACTION = 0.5  # of the samples in a window, for a sensor to count in it
-NEIGHBOURS = 2  # sensors each side of a level used to estimate its w'
-GRADIENT_FLOOR = 1e-3  # °C/m, stops w' blowing up where the neighbours are well mixed
-FIT_ROUNDS = 3  # alternations between fitting (D, w) and estimating w'
-N_KNOTS = 6  # piecewise-linear functions making up each of the profiles D(z) and w(z)
+MIN_VALID_FRACTION = 0.5  # valid samples needed for a sensor to count in a window
+NEIGHBOURS = 2  # sensors on each side used to estimate w'
+GRADIENT_FLOOR = 1e-3  # deg C/m, stops w' blowing up where dT/dz is near 0
+FIT_ROUNDS = 3
+N_KNOTS = 6  # in the D(z) and w(z) profiles
 
 
 @dataclass
 class BudgetTerms:
-    """Finite-difference terms at interior levels, each (n_window, n_interior).
+    """Finite difference terms, shape (n_window, n_interior), NaN where data is missing."""
 
-    Entries are NaN where a sensor needed for them has no valid data.
-    """
-
-    tendency: np.ndarray  # dT/dt at a fixed depth, °C/s
-    gradient: np.ndarray  # dT/dz, °C/m
-    flux_above: np.ndarray  # coefficient of D at the interface above, °C/m²
-    flux_below: np.ndarray  # coefficient of D at the interface below, °C/m²
-    depth: np.ndarray  # (n_interior,) mean sensor depth, m, positive down
-    interface_depth: np.ndarray  # (n_interior + 1,) mean interface depth, m, positive down
+    tendency: np.ndarray  # dT/dt at a fixed depth, deg C/s
+    gradient: np.ndarray  # dT/dz, deg C/m
+    flux_above: np.ndarray  # multiplies D at the interface above, deg C/m^2
+    flux_below: np.ndarray  # multiplies D at the interface below, deg C/m^2
+    depth: np.ndarray  # m, positive down
+    interface_depth: np.ndarray  # m, positive down
 
 
 @dataclass
 class Score:
-    """Out-of-sample skill of one candidate."""
-
     name: str
-    skill: float  # share of the tendency explained, over all scored samples
-    skill_by_level: np.ndarray  # (n_interior,)
+    skill: float  # 1 is perfect, 0 is no better than predicting no change
+    skill_by_level: np.ndarray
 
 
 @dataclass
 class PDECheck:
-    """Result of the check at one averaging window."""
-
     window_days: float
     n_train_samples: int
     n_test_samples: int
-    depth: np.ndarray  # (n_interior,) m
-    interface_depth: np.ndarray  # (n_interior + 1,) m
+    depth: np.ndarray  # m
+    interface_depth: np.ndarray  # m
     scores: list[Score]
-    diffusivity: np.ndarray  # (n_interior + 1,) m²/s, from the diffusion fit
-    advective_diffusivity: np.ndarray  # (n_interior + 1,) m²/s, from the moving advection fit
-    steady_velocity: np.ndarray  # (n_interior,) m/s, positive up, from the steady fit
-    moving_velocity_rms: float  # m/s, of w' over the test period
+    diffusivity: np.ndarray  # m^2/s, from the diffusion fit
+    advective_diffusivity: np.ndarray  # m^2/s, from the moving advection fit
+    steady_velocity: np.ndarray  # m/s, from the steady advection fit
+    moving_velocity_rms: float  # m/s, over the test period
 
 
 def average_windows(
     record: MooringRecord, window_days: float
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """Mean temperature and height per window, from measured samples only.
-
-    Returns the temperature and z, each (n_window, n_level) and NaN where a sensor has
-    too few valid samples, and the window length in seconds.
-    """
+    """Mean temperature and z per window, and the window length in seconds."""
     if record.observed is None:
         raise ValueError("The check needs to know which samples were measured.")
     step = float(np.median(np.diff(record.time) / np.timedelta64(1, "s")))
@@ -118,11 +89,6 @@ def average_windows(
 
 
 def budget_terms(temperature: np.ndarray, z: np.ndarray, window_seconds: float) -> BudgetTerms:
-    """Finite-difference budget terms on the moving, unevenly spaced sensor grid.
-
-    A sensor at z_s(t) records T(z_s(t), t), so its rate of change is
-    dT/dt + (dz_s/dt) dT/dz. The second term is removed to get the fixed-depth tendency.
-    """
     with np.errstate(invalid="ignore"):
         spacing_above = z[:, :-2] - z[:, 1:-1]
         spacing_below = z[:, 1:-1] - z[:, 2:]
@@ -139,6 +105,7 @@ def budget_terms(temperature: np.ndarray, z: np.ndarray, window_seconds: float) 
         result[1:-1] = (values[2:] - values[:-2]) / (2 * window_seconds)
         return result
 
+    # the sensors move, so subtract (dz/dt) dT/dz to get dT/dt at a fixed depth
     tendency = rate(temperature)[:, 1:-1] - rate(z)[:, 1:-1] * gradient
     return BudgetTerms(
         tendency=tendency,
@@ -151,15 +118,13 @@ def budget_terms(temperature: np.ndarray, z: np.ndarray, window_seconds: float) 
 
 
 def _diffusive_tendency(terms: BudgetTerms, diffusivity: np.ndarray) -> np.ndarray:
-    """d/dz (D dT/dz) for a diffusivity on the interfaces."""
     return terms.flux_above * diffusivity[:-1] - terms.flux_below * diffusivity[1:]
 
 
 def _profile_basis(n: int) -> np.ndarray:
-    """Piecewise-linear functions of level index, shape (n, n_knots), summing to 1 at each level.
+    """Piecewise linear basis over the levels, shape (n, n_knots).
 
-    Non-negative weights give a non-negative profile, and sensors are densest near the
-    surface, so spacing the knots by level index resolves the upper ocean best.
+    Free values at every level make the fit zig-zag, so the profiles are kept smooth.
     """
     n_knots = min(N_KNOTS, n)
     knots = np.linspace(0, n - 1, n_knots)
@@ -175,11 +140,7 @@ def _fit_budget(
     target: np.ndarray,
     with_velocity: bool,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Least-squares profiles D(z) >= 0 and, optionally, w(z), fitted on `rows`.
-
-    `target` is the tendency to explain, and `rows` an (n_window, n_interior) mask.
-    Returns D on the interfaces and w on the interior levels.
-    """
+    """Least squares fit of D(z) >= 0 on the interfaces and w(z) on the interior levels."""
     n_interior = terms.tendency.shape[1]
     D_basis = _profile_basis(n_interior + 1)
     w_basis = _profile_basis(n_interior)
@@ -192,7 +153,7 @@ def _fit_budget(
         columns.append(-terms.gradient[window, level, None] * w_basis[level])
     design = np.concatenate(columns, axis=1)
 
-    # The columns differ by orders of magnitude, so solve in units where they match.
+    # the columns differ by orders of magnitude
     scale = np.linalg.norm(design, axis=0)
     scale[scale == 0] = 1.0
     n_D = D_basis.shape[1]
@@ -207,7 +168,7 @@ def _fit_budget(
 
 
 def _nearby_sum(values: np.ndarray) -> np.ndarray:
-    """Sum over the sensors within NEIGHBOURS levels of each level, excluding the level."""
+    """Sum over the neighbours of each level, not including the level itself."""
     total = np.zeros_like(values)
     for offset in range(1, NEIGHBOURS + 1):
         total[:, offset:] += values[:, :-offset]
@@ -216,10 +177,7 @@ def _nearby_sum(values: np.ndarray) -> np.ndarray:
 
 
 def _nearby_velocity(residual: np.ndarray, gradient: np.ndarray) -> np.ndarray:
-    """Least-squares w' per sensor from its neighbours, closing their budgets.
-
-    The result is 0 where no neighbour has data.
-    """
+    """Least squares w' at each sensor from its neighbours, 0 if none have data."""
     valid = np.isfinite(residual) & np.isfinite(gradient)
     moment = np.where(valid, residual * gradient, 0.0)
     weight = np.where(valid, gradient**2, 0.0)
@@ -227,7 +185,6 @@ def _nearby_velocity(residual: np.ndarray, gradient: np.ndarray) -> np.ndarray:
 
 
 def _nearby_mean(tendency: np.ndarray) -> np.ndarray:
-    """Mean tendency of the neighbours of each sensor, NaN where none has data."""
     valid = np.isfinite(tendency)
     count = _nearby_sum(valid.astype(np.float64))
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -235,10 +192,6 @@ def _nearby_mean(tendency: np.ndarray) -> np.ndarray:
 
 
 def _score(name: str, tendency: np.ndarray, predicted: np.ndarray, rows: np.ndarray) -> Score:
-    """Share of the tendency explained on `rows`, overall and per level.
-
-    Samples a candidate cannot predict count as predicting no change.
-    """
     target = np.where(rows, tendency, 0.0)
     error = np.where(rows, tendency - np.nan_to_num(predicted), 0.0)
     total = (target**2).sum(axis=0)
@@ -248,7 +201,6 @@ def _score(name: str, tendency: np.ndarray, predicted: np.ndarray, rows: np.ndar
 
 
 def check_pde(record: MooringRecord, window_days: float, test_fraction: float) -> PDECheck:
-    """Fit each candidate on the start of the record and score it on the end."""
     temperature, z, window_seconds = average_windows(record, window_days)
     terms = budget_terms(temperature, z, window_seconds)
 
@@ -279,8 +231,7 @@ def check_pde(record: MooringRecord, window_days: float, test_fraction: float) -
     moving = np.zeros_like(tendency)
     D_moving, w_mean = D_steady, w_steady
     for _ in range(FIT_ROUNDS):
-        # The tendency residual is estimated at every usable sample, in either period:
-        # w' at a sensor never uses that sensor's own tendency.
+        # fine to use the test period here, w' never uses the sensor's own tendency
         residual = tendency - _diffusive_tendency(terms, D_moving) + w_mean * gradient
         moving = _nearby_velocity(np.where(usable, residual, np.nan), gradient)
         D_moving, w_mean = _fit_budget(

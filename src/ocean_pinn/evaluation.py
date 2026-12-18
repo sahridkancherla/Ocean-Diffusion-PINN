@@ -1,5 +1,3 @@
-"""Evaluation of the loss terms and inference."""
-
 from __future__ import annotations
 
 import torch
@@ -14,7 +12,6 @@ from .utils import minibatches
 def evaluate(
     model: nn.Module, points: PointSet, weights: LossWeights, batch_size: int = 4096
 ) -> dict[str, float]:
-    """Loss terms averaged over every point of a split."""
     model.eval()
     totals: dict[str, float] = {}
     for idx in minibatches(len(points), batch_size, points.x.device):
@@ -28,7 +25,6 @@ def evaluate(
 def predict(
     model: nn.Module, x: torch.Tensor, batch_size: int = 65536
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Normalised temperature and diffusivity at points x, each of shape (n,)."""
     model.eval()
     outputs = [model(x[idx]) for idx in minibatches(len(x), batch_size, x.device)]
     temperature = torch.cat([T for T, _ in outputs]).squeeze(1)

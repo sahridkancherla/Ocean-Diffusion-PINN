@@ -9,8 +9,6 @@ from ocean_pinn.losses import boundary_losses, compute_losses, pde_residual, vel
 
 
 class Analytic(nn.Module):
-    """Stand-in for the network that returns closed-form T(z, t) and D(z, t)."""
-
     def __init__(self, temperature, diffusivity):
         super().__init__()
         self.temperature = temperature
@@ -22,8 +20,6 @@ class Analytic(nn.Module):
 
 
 class AnalyticAdvection(Analytic):
-    """Analytic stand-in that also has a closed-form velocity w(z, t)."""
-
     def __init__(self, temperature, diffusivity, velocity):
         super().__init__(temperature, diffusivity)
         self._velocity = velocity
@@ -37,13 +33,12 @@ def random_points(n=50, seed=0):
 
 
 def point_set(x, temperature, x_colloc=None):
-    """Points whose boundary sensors are the same points, for tests that ignore them."""
     x_colloc = random_points(len(x), seed=1) if x_colloc is None else x_colloc
     return PointSet(x, temperature, x_colloc, x, temperature, x, temperature)
 
 
 def test_residual_vanishes_for_decaying_mode():
-    # T = exp(-D k^2 t) sin(k z) solves dT/dt = D d2T/dz2 for constant D.
+    # T = exp(-D k^2 t) sin(k z)
     D, k = 0.3, 2.0
     model = Analytic(
         lambda z, t: torch.exp(-D * k**2 * t) * torch.sin(k * z),
@@ -53,21 +48,20 @@ def test_residual_vanishes_for_decaying_mode():
 
 
 def test_residual_uses_flux_form_for_variable_diffusivity():
-    # With D = 1 + z, T = log(1 + z) carries a constant flux D dT/dz = 1, so it is
-    # a steady solution. The non-conservative D d2T/dz2 would give -1 / (1 + z).
+    # D = 1 + z and T = log(1 + z) give a constant flux, so T is a steady solution
     model = Analytic(lambda z, t: torch.log1p(z), lambda z, t: 1 + z)
     assert pde_residual(model, random_points()).abs().max() < 1e-10
 
 
 def test_residual_of_non_solution():
-    # T = z^2 with D = 1 gives dT/dt - d2T/dz2 = -2.
+    # T = z^2, D = 1
     model = Analytic(lambda z, t: z**2, lambda z, t: torch.ones_like(z))
     residual = pde_residual(model, random_points())
     torch.testing.assert_close(residual, torch.full((50, 1), -2.0, dtype=torch.float64))
 
 
 def test_residual_vanishes_for_advected_decaying_mode():
-    # T = exp(-D k^2 t) sin(k (z - w t)) solves dT/dt + w dT/dz = D d2T/dz2.
+    # T = exp(-D k^2 t) sin(k (z - w t))
     D, k, w = 0.3, 2.0, 0.7
     model = AnalyticAdvection(
         lambda z, t: torch.exp(-D * k**2 * t) * torch.sin(k * (z - w * t)),
@@ -78,7 +72,7 @@ def test_residual_vanishes_for_advected_decaying_mode():
 
 
 def test_velocity_penalties():
-    # w = 2 z + 3 t has dw/dz = 2 everywhere.
+    # w = 2z + 3t
     x = torch.tensor([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], dtype=torch.float64)
     size, roughness = velocity_penalties(lambda x: 2 * x[:, :1] + 3 * x[:, 1:], x)
     assert math.isclose(size.item(), (0 + 4 + 9) / 3)
@@ -86,7 +80,7 @@ def test_velocity_penalties():
 
 
 def test_boundary_losses_compare_with_the_observed_sensors():
-    # T = z + t, against observed values of 0 at the bottom and 2 at the top.
+    # T = z + t, observed 0 at the bottom and 2 at the top
     model = Analytic(lambda z, t: z + t, lambda z, t: torch.ones_like(z))
     t = torch.tensor([0.0, 0.5, 1.0], dtype=torch.float64)
     x_bottom = torch.stack([torch.zeros_like(t), t], dim=1)
@@ -102,8 +96,7 @@ def test_boundary_losses_compare_with_the_observed_sensors():
 
 
 def test_data_loss_compares_each_prediction_with_its_own_target():
-    # A model that reproduces the targets exactly must have zero data loss;
-    # broadcasting (n, 1) predictions against (n,) targets would not.
+    # catches (n, 1) predictions broadcasting against (n,) targets
     model = Analytic(lambda z, t: torch.sin(z + t), lambda z, t: torch.ones_like(z))
     x = random_points()
     points = point_set(x, torch.sin(x[:, 0] + x[:, 1]))

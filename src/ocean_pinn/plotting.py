@@ -1,5 +1,3 @@
-"""Figures comparing observed and predicted temperature."""
-
 from __future__ import annotations
 
 import matplotlib.dates as mdates
@@ -7,7 +5,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
 
-# Recessive chrome so the data carries the contrast.
 _STYLE = {
     "figure.facecolor": "#fcfcfb",
     "axes.facecolor": "#fcfcfb",
@@ -29,11 +26,6 @@ def plot_temperature_comparison(
     gridsize: int = 200,
     cmap: str = "YlOrRd",
 ) -> Figure:
-    """Side-by-side maps of observed and predicted temperature over time and depth.
-
-    Each hexagon shows the mean temperature (°C) of the points it contains.
-    `time` holds a datetime64 and `depth` a depth in m (positive down) per point.
-    """
     vmin = min(observed.min(), predicted.min())
     vmax = max(observed.max(), predicted.max())
     dates = mdates.date2num(time)
@@ -57,6 +49,6 @@ def plot_temperature_comparison(
             ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
             ax.set_title(title)
         axes[0].set_ylabel("Depth (m)")
-        axes[0].invert_yaxis()  # shared with the second panel
-        fig.colorbar(hexes, ax=axes, label="Temperature (°C)")
+        axes[0].invert_yaxis()  # y axis is shared
+        fig.colorbar(hexes, ax=axes, label="Temperature (deg C)")
     return fig

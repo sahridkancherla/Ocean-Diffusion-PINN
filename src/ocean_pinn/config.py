@@ -1,5 +1,3 @@
-"""Default settings for data preparation and training."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -9,15 +7,10 @@ from pathlib import Path
 @dataclass
 class DataConfig:
     data_dir: Path = Path("data")
-    # Latitude of the KEO mooring (degrees N), used to convert pressure to height.
-    latitude: float = 32.3
-    # The 1 m sensor has no pressure record, so its pressure (dbar) is fixed.
-    surface_pressure: float = 1.0
-    # Indices of the 21 nominal levels to exclude: 25 m and 150 m, whose
-    # records both begin with a gap.
-    drop_levels: tuple[int, ...] = (5, 12)
-    # Share of the record, taken from its end, held out for testing.
-    test_fraction: float = 0.2
+    latitude: float = 32.3  # degrees N
+    surface_pressure: float = 1.0  # dbar, the 1 m sensor has no pressure record
+    drop_levels: tuple[int, ...] = (5, 12)  # 25 m and 150 m, both start with a gap
+    test_fraction: float = 0.2  # taken from the end of the record
 
 
 @dataclass
@@ -26,8 +19,7 @@ class LossWeights:
     physics: float = 0.1
     bc_z0: float = 0.1
     bc_z1: float = 0.1
-    # Only used by the advection-diffusion model. In normalised units, where a
-    # velocity of 1 is about 3e-6 m/s, these leave velocities of a few units nearly free.
+    # advection-diffusion model only
     velocity_size: float = 1e-3
     velocity_roughness: float = 1e-4
 

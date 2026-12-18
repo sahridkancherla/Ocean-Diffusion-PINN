@@ -1,5 +1,3 @@
-"""Networks mapping normalised depth and time to temperature and the transport fields."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -11,11 +9,7 @@ from torch.nn.functional import softplus
 
 
 class HeatDiffusionPINN(nn.Module):
-    """MLP with a shared encoder and separate temperature and diffusivity heads.
-
-    Takes normalised (z, t) of shape (n, 2) and returns the normalised
-    temperature T and the positive diffusivity D(z, t), each of shape (n, 1).
-    """
+    """Takes (z, t) and returns T and D(z, t)."""
 
     physics = "diffusion"
 
@@ -48,11 +42,7 @@ class HeatDiffusionPINN(nn.Module):
 
 
 class AdvectionDiffusionPINN(HeatDiffusionPINN):
-    """Adds a vertical velocity w(z, t) and restricts the diffusivity to D(z).
-
-    If D and w could both vary freely in z and t, almost any D could be balanced by
-    some w. Holding D constant in time means fast changes must be explained by w.
-    """
+    """Adds a vertical velocity w(z, t). D only depends on z, otherwise w can cancel any D."""
 
     physics = "advection-diffusion"
 
@@ -77,7 +67,6 @@ class AdvectionDiffusionPINN(HeatDiffusionPINN):
         return self.temp_head(self.encoder(x)), softplus(self.D_head(x[:, :1]))
 
     def velocity(self, x: torch.Tensor) -> torch.Tensor:
-        """Normalised vertical velocity at x, positive upwards, of shape (n, 1)."""
         return self.w_head(self.encoder(x))
 
 class SpectralConv2D(nn.Module):
@@ -147,7 +136,6 @@ _MODELS = {cls.physics: cls for cls in (HeatDiffusionPINN, AdvectionDiffusionPIN
 
 
 def load_model(path: str | Path, device: torch.device | str = "cpu") -> HeatDiffusionPINN:
-    """Load a model from a checkpoint written during training."""
     checkpoint = torch.load(path, map_location=device, weights_only=True)
     if "physics" not in checkpoint:
         raise ValueError(
